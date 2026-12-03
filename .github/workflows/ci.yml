@@ -1,0 +1,28 @@
+# corre lint y tests en cada PR y en cada push a main
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      # baja el código del repo a la máquina de GitHub
+      - uses: actions/checkout@v5
+
+      # instala uv; la versión de Python la toma de .python-version
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          enable-cache: true
+
+      - name: Lint
+        run: uv run --frozen ruff check .
+
+      - name: Formato
+        run: uv run --frozen ruff format --check .
+
+      - name: Tests
+        run: uv run --frozen pytest
