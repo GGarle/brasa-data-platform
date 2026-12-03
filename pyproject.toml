@@ -1,0 +1,30 @@
+[project]
+name = "brasa-data-platform"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "polars>=2.2.0",
+    "requests>=2.34.2",
+    "tzdata>=2026.6",
+]
+
+[project.scripts]
+brasa-data-platform = "brasa_data_platform:main"
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+
+[tool.ruff]
+line-length = 100  # el default es 88; 100 deja espacio a los comentarios en español
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]  # E: estilo, F: errores lógicos (imports sin usar, variables indefinidas), I: orden de imports
