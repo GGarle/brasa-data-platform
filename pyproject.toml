@@ -22,3 +22,9 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
+
+[tool.ruff]
+line-length = 100  # el default es 88; 100 deja espacio a los comentarios en español
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]  # E: estilo, F: errores lógicos (imports sin usar, variables indefinidas), I: orden de imports
