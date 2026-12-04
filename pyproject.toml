@@ -28,3 +28,6 @@ line-length = 100  # el default es 88; 100 deja espacio a los comentarios en esp
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]  # E: estilo, F: errores lógicos (imports sin usar, variables indefinidas), I: orden de imports
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]  # los tests viven solo acá; los DAGs no son tests aunque se llamen *_test.py

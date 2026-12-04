@@ -224,3 +224,9 @@ __marimo__/
 
 # datos locales de prueba, no se suben
 data/
+
+# logs de Airflow, se regeneran en cada corrida
+logs/
+
+# config generada por airflow-init, se regenera sola
+config/airflow.cfg
