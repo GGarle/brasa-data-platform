@@ -1,0 +1,7 @@
+# lo que no hace falta mandarle a Docker al construir la imagen
+.venv/
+.git/
+data/
+logs/
+.env
+__pycache__/
