@@ -6,8 +6,10 @@ from pathlib import Path
 import pendulum
 from airflow.sdk import CronDataIntervalTimetable, dag, get_current_context, task
 
-SENSORS = ["NOAA20", "NOAA21"]
-BBOX_SA = "-82,-56,-34,13"  # oeste, sur, este, norte: Sudamérica (incluye algo de mar)
+# valores por defecto; se pueden cambiar sin tocar código con las Airflow Variables
+# firms_sensors (lista JSON) y firms_bbox (texto), desde Admin > Variables en la interfaz
+DEFAULT_SENSORS = ["NOAA20", "NOAA21"]
+DEFAULT_BBOX = "-82,-56,-34,13"  # oeste, sur, este, norte: Sudamérica (incluye algo de mar)
 DATA_DIR = Path("/opt/airflow/data")  # volumen montado: ./data en la máquina local
 
 
@@ -30,8 +32,17 @@ def firms_daily():
         return fetch_availability(os.environ["FIRMS_MAP_KEY"])
 
     @task
+    def get_sensors() -> list[str]:
+        """Lee qué sensores procesar de la Variable firms_sensors (si no existe, los de siempre)."""
+        from airflow.sdk import Variable
+
+        return Variable.get("firms_sensors", default=DEFAULT_SENSORS, deserialize_json=True)
+
+    @task
     def extract_sensor(sensor: str, availability: dict[str, list[str]]) -> dict[str, str]:
         """Trae el día de la corrida para un sensor y lo guarda en Parquet."""
+        from airflow.sdk import Variable
+
         from brasa_data_platform.firms import (
             add_metadata,
             choose_product,
@@ -45,7 +56,8 @@ def firms_daily():
         # así una corrida de backfill del 2025-03-10 trae exactamente ese día
         day = get_current_context()["data_interval_start"].date()
         product = choose_product(sensor, day, availability)
-        csv_text = fetch_day(os.environ["FIRMS_MAP_KEY"], product, BBOX_SA, day)
+        bbox = Variable.get("firms_bbox", default=DEFAULT_BBOX)
+        csv_text = fetch_day(os.environ["FIRMS_MAP_KEY"], product, bbox, day)
         df = add_metadata(parse_firms_csv(csv_text), product, day)
         path = parquet_path(DATA_DIR, sensor, day)
         write_parquet(df, path)
@@ -81,7 +93,7 @@ def firms_daily():
 
     availability = get_availability()
     # una tarea por sensor, en paralelo; las dos reciben la misma disponibilidad
-    extracted = extract_sensor.partial(availability=availability).expand(sensor=SENSORS)
+    extracted = extract_sensor.partial(availability=availability).expand(sensor=get_sensors())
     # una carga por cada extracción; espera además a que la tabla exista
     create_table() >> load_sensor.expand(extracted=extracted)
 
