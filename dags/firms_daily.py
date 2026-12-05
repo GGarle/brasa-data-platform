@@ -1,4 +1,4 @@
-"""Extracción diaria de FIRMS: un día por corrida, guardado en Parquet local (capa bronze)."""
+"""Pipeline diario de FIRMS: un día por corrida, a Parquet local y a Redshift (capa bronze)."""
 
 import os
 from pathlib import Path
@@ -30,7 +30,7 @@ def firms_daily():
         return fetch_availability(os.environ["FIRMS_MAP_KEY"])
 
     @task
-    def extract_sensor(sensor: str, availability: dict[str, list[str]]) -> str:
+    def extract_sensor(sensor: str, availability: dict[str, list[str]]) -> dict[str, str]:
         """Trae el día de la corrida para un sensor y lo guarda en Parquet."""
         from brasa_data_platform.firms import (
             add_metadata,
@@ -50,11 +50,40 @@ def firms_daily():
         path = parquet_path(DATA_DIR, sensor, day)
         write_parquet(df, path)
         print(f"{sensor} {day}: {df.height} filas de {product} -> {path}")
-        return str(path)
+        return {"sensor": sensor, "path": str(path)}
+
+    @task
+    def create_table() -> None:
+        """Crea la tabla raw en Redshift si no existe; corre en paralelo a la extracción."""
+        from brasa_data_platform.redshift import create_raw_table, get_connection
+
+        conn = get_connection()
+        try:
+            create_raw_table(conn, os.environ["REDSHIFT_SCHEMA"])
+        finally:
+            conn.close()
+
+    @task
+    def load_sensor(extracted: dict[str, str]) -> None:
+        """Lee el Parquet del sensor y lo carga en Redshift, reemplazando ese día."""
+        import polars as pl
+
+        from brasa_data_platform.redshift import get_connection, load_day
+
+        day = get_current_context()["data_interval_start"].date()
+        df = pl.read_parquet(extracted["path"])
+        conn = get_connection()
+        try:
+            rows = load_day(conn, os.environ["REDSHIFT_SCHEMA"], df, extracted["sensor"], day)
+        finally:
+            conn.close()
+        print(f"{extracted['sensor']} {day}: {rows} filas cargadas en Redshift")
 
     availability = get_availability()
     # una tarea por sensor, en paralelo; las dos reciben la misma disponibilidad
-    extract_sensor.partial(availability=availability).expand(sensor=SENSORS)
+    extracted = extract_sensor.partial(availability=availability).expand(sensor=SENSORS)
+    # una carga por cada extracción; espera además a que la tabla exista
+    create_table() >> load_sensor.expand(extracted=extracted)
 
 
 firms_daily()
