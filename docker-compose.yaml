@@ -90,6 +90,8 @@ x-airflow-common:
     - ${AIRFLOW_PROJ_DIR:-.}/plugins:/opt/airflow/plugins
     # código propio montado: un cambio en src/ se ve sin reconstruir la imagen
     - ${AIRFLOW_PROJ_DIR:-.}/src:/opt/airflow/src
+    # Parquet de la capa bronze: queda en ./data de la máquina local (ignorado por git)
+    - ${AIRFLOW_PROJ_DIR:-.}/data:/opt/airflow/data
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on:
     &airflow-common-depends-on
