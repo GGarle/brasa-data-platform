@@ -33,7 +33,7 @@ python-dateutil==2.9.0.post0
     # via botocore
 pytz==2026.6
     # via redshift-connector
-redshift-connector==2.2.0
+redshift-connector==2.1.17
     # via brasa-data-platform
 requests==2.34.2
     # via

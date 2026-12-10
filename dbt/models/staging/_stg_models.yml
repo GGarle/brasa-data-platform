@@ -1,0 +1,67 @@
+# documentación y tests de la capa staging
+version: 2
+
+models:
+  - name: stg_firms_detections
+    description: Detecciones FIRMS limpias, con tipos finales y timestamp UTC. Una fila por detección.
+    columns:
+      - name: detection_id
+        description: Clave de la detección (hash de sensor, momento y coordenadas).
+        data_tests:
+          - unique
+          - not_null
+      - name: sensor
+        description: Satélite que detectó el foco (NOAA20 o NOAA21), según cómo lo pide el pipeline.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["NOAA20", "NOAA21"]
+      - name: satellite
+        description: Código de satélite que informa FIRMS (N20, N21).
+      - name: instrument
+        description: Instrumento a bordo del satélite (VIIRS).
+      - name: processing
+        description: SP (procesamiento estándar, definitivo) o NRT (casi tiempo real, provisorio).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["SP", "NRT"]
+      - name: source_product
+        description: Producto exacto de FIRMS del que vino la fila (por ejemplo VIIRS_NOAA20_SP).
+      - name: acq_ts_utc
+        description: Momento de la detección, en UTC.
+        data_tests:
+          - not_null
+      - name: acq_date
+        description: Día de la detección, en UTC.
+      - name: latitude
+        description: Latitud del centro del píxel detectado, en grados.
+      - name: longitude
+        description: Longitud del centro del píxel detectado, en grados.
+      - name: brightness_ti4_k
+        description: Temperatura de brillo del canal I4 (infrarrojo medio), en kelvin. Es el canal principal para detectar fuego.
+      - name: brightness_ti5_k
+        description: Temperatura de brillo del canal I5 (infrarrojo térmico), en kelvin. Sirve de referencia del fondo.
+      - name: frp_mw
+        description: Potencia radiativa del foco (FRP), en megawatts. Indica cuánta energía emite el fuego.
+      - name: scan
+        description: Tamaño del píxel en la dirección del barrido, en km. Crece hacia los bordes de la pasada.
+      - name: track
+        description: Tamaño del píxel en la dirección de la órbita, en km.
+      - name: confidence
+        description: Confianza de la detección según FIRMS (low, nominal, high).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["low", "nominal", "high"]
+      - name: day_night
+        description: Si la detección fue de día o de noche (day, night).
+      - name: detection_type
+        description: Tipo de foco, solo en SP. 0 vegetación, 1 volcán, 2 fuente estática (industria), 3 offshore. Nulo en NRT.
+      - name: version
+        description: Versión del algoritmo de FIRMS que generó el dato.
+      - name: requested_date
+        description: Día que el pipeline pidió a FIRMS (el día procesado por la corrida de Airflow).
+      - name: ingested_at
+        description: Momento en que el pipeline cargó la fila.

@@ -1,0 +1,23 @@
+# proyecto dbt de Brasa: transforma la capa raw de Redshift en staging y marts
+name: brasa
+version: "1.0.0"
+profile: brasa  # nombre de la conexión, definida en profiles.yml
+
+model-paths: ["models"]
+test-paths: ["tests"]
+
+flags:
+  send_anonymous_usage_stats: false  # dbt no manda estadísticas de uso
+
+models:
+  brasa:
+    # staging como vista: siempre refleja la raw al día y no ocupa espacio
+    staging:
+      +materialized: view
+    # marts como tabla: se consultan mucho y conviene que respondan rápido
+    marts:
+      +materialized: table
+      # copia las descripciones del yml como comentarios en Redshift, visibles desde DBeaver
+      +persist_docs:
+        relation: true
+        columns: true
