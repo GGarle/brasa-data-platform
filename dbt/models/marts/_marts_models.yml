@@ -1,0 +1,34 @@
+# documentación y tests de la capa marts
+version: 2
+
+models:
+  - name: mart_detections_daily
+    description: Resumen diario de focos de calor en Sudamérica por sensor. Una fila por día y sensor.
+    columns:
+      - name: acq_date
+        description: Día de las detecciones, en UTC.
+        data_tests:
+          - not_null
+      - name: sensor
+        description: Satélite que hizo las detecciones (NOAA20 o NOAA21).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["NOAA20", "NOAA21"]
+      - name: detections
+        description: Cantidad total de focos detectados ese día por ese sensor.
+        data_tests:
+          - not_null
+      - name: day_detections
+        description: Focos detectados en pasadas diurnas.
+      - name: night_detections
+        description: Focos detectados en pasadas nocturnas.
+      - name: high_confidence_detections
+        description: Focos con confianza alta según FIRMS.
+      - name: total_frp_mw
+        description: Suma de la potencia radiativa (FRP) de todos los focos del día, en megawatts. Aproxima la intensidad total del fuego.
+      - name: avg_frp_mw
+        description: Potencia radiativa promedio por foco, en megawatts.
+      - name: max_frp_mw
+        description: Potencia radiativa del foco más intenso del día, en megawatts.

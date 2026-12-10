@@ -1,0 +1,10 @@
+# tablas que carga el DAG de ingesta; dbt las lee pero no las crea
+version: 2
+
+sources:
+  - name: firms
+    description: Detecciones satelitales de NASA FIRMS cargadas crudas por Airflow.
+    schema: "{{ target.schema }}"  # la raw vive en el mismo schema que el resto
+    tables:
+      - name: raw_firms_detections
+        description: Una fila por detección, tal como vino de la API, más columnas de auditoría.

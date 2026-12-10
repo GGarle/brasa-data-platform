@@ -230,3 +230,9 @@ logs/
 
 # config generada por airflow-init, se regenera sola
 config/airflow.cfg
+
+# dbt excluidos
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
+dbt/.user.yml

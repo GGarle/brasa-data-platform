@@ -1,0 +1,14 @@
+# conexión a Redshift; los datos salen del .env, así este archivo no tiene secretos y se sube
+brasa:
+  target: dev
+  outputs:
+    dev:
+      type: redshift
+      host: "{{ env_var('REDSHIFT_HOST') }}"
+      port: "{{ env_var('REDSHIFT_PORT') | as_number }}"
+      dbname: "{{ env_var('REDSHIFT_DB') }}"
+      user: "{{ env_var('REDSHIFT_USER') }}"
+      password: "{{ env_var('REDSHIFT_PASSWORD') }}"
+      # todas las tablas van a este schema: no se pueden crear otros
+      schema: "{{ env_var('REDSHIFT_SCHEMA') }}"
+      threads: 4
