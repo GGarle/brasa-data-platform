@@ -141,6 +141,11 @@ def firms_daily():
             )
         log.info("%s %s: carga verificada, %s filas", loaded["sensor"], day, in_redshift)
 
+    @task.short_circuit
+    def should_trigger_dbt() -> bool:
+        """En un backfill no dispara dbt por cada día: se corre una sola vez al terminar."""
+        return get_current_context()["dag_run"].run_type != "backfill"
+
     availability = get_availability()
     # una tarea por sensor, en paralelo; las dos reciben la misma disponibilidad
     extracted = extract_sensor.partial(availability=availability).expand(sensor=get_sensors())
@@ -150,7 +155,8 @@ def firms_daily():
     create_table() >> loaded
     checked = validate_load.expand(loaded=loaded)
     # dbt corre una sola vez por día, cuando todos los sensores quedaron cargados y verificados
-    checked >> TriggerDagRunOperator(task_id="trigger_dbt", trigger_dag_id="dbt_transform")
+    trigger = TriggerDagRunOperator(task_id="trigger_dbt", trigger_dag_id="dbt_transform")
+    checked >> should_trigger_dbt() >> trigger
 
 
 firms_daily()
