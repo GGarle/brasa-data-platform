@@ -1,10 +1,14 @@
 """Pipeline diario de FIRMS: un día por corrida, a Parquet local y a Redshift (capa bronze)."""
 
+import logging
 import os
 from pathlib import Path
 
 import pendulum
+from airflow.providers.standard.operators.trigger_dagrun import TriggerDagRunOperator
 from airflow.sdk import CronDataIntervalTimetable, dag, get_current_context, task
+
+log = logging.getLogger(__name__)
 
 # valores por defecto; se pueden cambiar sin tocar código con las Airflow Variables
 # firms_sensors (lista JSON) y firms_bbox (texto), desde Admin > Variables en la interfaz
@@ -61,8 +65,29 @@ def firms_daily():
         df = add_metadata(parse_firms_csv(csv_text), product, day)
         path = parquet_path(DATA_DIR, sensor, day)
         write_parquet(df, path)
-        print(f"{sensor} {day}: {df.height} filas de {product} -> {path}")
+        log.info("%s %s: %s filas de %s -> %s", sensor, day, df.height, product, path)
         return {"sensor": sensor, "path": str(path)}
+
+    @task
+    def validate_parquet(extracted: dict[str, str]) -> dict[str, str]:
+        """Revisa el Parquet antes de cargarlo: que tenga filas y que sean del día pedido."""
+        import polars as pl
+
+        day = get_current_context()["data_interval_start"].date()
+        sensor = extracted["sensor"]
+        df = pl.read_parquet(extracted["path"])
+        # un día sin detecciones en toda Sudamérica no es real: lo más probable es que NASA
+        # todavía no haya publicado, y los reintentos le dan tiempo
+        if df.height == 0:
+            raise ValueError(f"{sensor} {day}: el Parquet está vacío")
+        key_columns = ["latitude", "longitude", "acq_date", "acq_time"]
+        if any(df.select(pl.col(key_columns).null_count()).row(0)):
+            raise ValueError(f"{sensor} {day}: hay nulos en coordenadas o en fecha y hora")
+        other_days = df.filter(pl.col("acq_date") != str(day)).height
+        if other_days:
+            raise ValueError(f"{sensor} {day}: {other_days} filas son de otro día")
+        log.info("%s %s: Parquet válido, %s filas", sensor, day, df.height)
+        return extracted
 
     @task
     def create_table() -> None:
@@ -76,7 +101,7 @@ def firms_daily():
             conn.close()
 
     @task
-    def load_sensor(extracted: dict[str, str]) -> None:
+    def load_sensor(extracted: dict[str, str]) -> dict[str, str | int]:
         """Lee el Parquet del sensor y lo carga en Redshift, reemplazando ese día."""
         import polars as pl
 
@@ -89,13 +114,43 @@ def firms_daily():
             rows = load_day(conn, os.environ["REDSHIFT_SCHEMA"], df, extracted["sensor"], day)
         finally:
             conn.close()
-        print(f"{extracted['sensor']} {day}: {rows} filas cargadas en Redshift")
+        log.info("%s %s: %s filas cargadas en Redshift", extracted["sensor"], day, rows)
+        return {"sensor": extracted["sensor"], "expected": df.height}
+
+    @task
+    def validate_load(loaded: dict[str, str | int]) -> None:
+        """Cuenta en Redshift las filas del sensor y el día, y las compara con las del Parquet."""
+        from brasa_data_platform.redshift import RAW_TABLE, get_connection, qualified
+
+        day = get_current_context()["data_interval_start"].date()
+        table = qualified(os.environ["REDSHIFT_SCHEMA"], RAW_TABLE)
+        conn = get_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                f"select count(*) from {table} where sensor = %s and _requested_date = %s",
+                (loaded["sensor"], day),
+            )
+            in_redshift = cursor.fetchone()[0]
+        finally:
+            conn.close()
+        if in_redshift != loaded["expected"]:
+            raise ValueError(
+                f"{loaded['sensor']} {day}: {in_redshift} filas en Redshift "
+                f"y {loaded['expected']} en el Parquet"
+            )
+        log.info("%s %s: carga verificada, %s filas", loaded["sensor"], day, in_redshift)
 
     availability = get_availability()
     # una tarea por sensor, en paralelo; las dos reciben la misma disponibilidad
     extracted = extract_sensor.partial(availability=availability).expand(sensor=get_sensors())
-    # una carga por cada extracción; espera además a que la tabla exista
-    create_table() >> load_sensor.expand(extracted=extracted)
+    validated = validate_parquet.expand(extracted=extracted)
+    # una carga por cada Parquet válido; espera además a que la tabla exista
+    loaded = load_sensor.expand(extracted=validated)
+    create_table() >> loaded
+    checked = validate_load.expand(loaded=loaded)
+    # dbt corre una sola vez por día, cuando todos los sensores quedaron cargados y verificados
+    checked >> TriggerDagRunOperator(task_id="trigger_dbt", trigger_dag_id="dbt_transform")
 
 
 firms_daily()
