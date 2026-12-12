@@ -1,4 +1,4 @@
-"""Transforma la capa raw en staging y marts con dbt. Lo dispara firms_daily después de cada carga."""
+"""Transforma la capa raw en staging y marts con dbt; lo dispara firms_daily tras cada carga."""
 
 from datetime import timedelta
 
