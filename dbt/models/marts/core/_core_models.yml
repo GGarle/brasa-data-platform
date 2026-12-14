@@ -1,0 +1,140 @@
+# documentación y tests del esquema estrella
+version: 2
+
+models:
+  - name: dim_date
+    description: Dimensión de fechas. Una fila por cada día con detecciones.
+    columns:
+      - name: date_day
+        description: El día, en UTC. Clave de la dimensión.
+        data_tests:
+          - unique
+          - not_null
+      - name: year
+        description: Año.
+      - name: month
+        description: Mes (1 a 12).
+      - name: year_month
+        description: Año y mes como texto (YYYY-MM), para agrupar y ordenar.
+      - name: day_of_week
+        description: Día de la semana (0 domingo a 6 sábado).
+      - name: season
+        description: Estación del hemisferio sur, aproximada por mes.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["verano", "otoño", "invierno", "primavera"]
+      - name: is_burning_season
+        description: Verdadero de julio a octubre, la temporada de quemas en el sur de la Amazonía y el Cerrado.
+
+  - name: dim_satellite
+    description: Dimensión de satélites. Una fila por sensor.
+    columns:
+      - name: sensor
+        description: Sensor tal como lo pide el pipeline (NOAA20 o NOAA21). Clave de la dimensión.
+        data_tests:
+          - unique
+          - not_null
+      - name: satellite_code
+        description: Código de satélite que informa FIRMS.
+      - name: instrument
+        description: Instrumento a bordo (VIIRS).
+      - name: satellite_name
+        description: Nombre completo del satélite.
+        data_tests:
+          - not_null
+      - name: launch_year
+        description: Año de lanzamiento del satélite.
+
+  - name: dim_heat_source
+    description: Dimensión de tipos de fuente de calor, según la clasificación de FIRMS. Incluye el miembro -1 para detecciones sin tipo.
+    columns:
+      - name: heat_source_id
+        description: Código de FIRMS (0 a 3), o -1 si la detección no trae tipo. Clave de la dimensión.
+        data_tests:
+          - unique
+          - not_null
+      - name: heat_source
+        description: Nombre corto del tipo de fuente.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["vegetación", "volcán", "fuente fija", "offshore", "sin clasificar"]
+      - name: description
+        description: Qué significa cada tipo, según la documentación de FIRMS.
+      - name: is_fire
+        description: Verdadero si el tipo corresponde a un incendio de vegetación; nulo si no se sabe.
+
+  - name: dim_grid_cell
+    description: Dimensión de celdas de 1° × 1° sobre Sudamérica. Una fila por cada celda con al menos una detección.
+    columns:
+      - name: cell_id
+        description: Número de la celda, calculado con la macro grid_cell_id. Clave de la dimensión.
+        data_tests:
+          - unique
+          - not_null
+      - name: lat_min
+        description: Latitud de la esquina sudoeste de la celda, en grados.
+      - name: lon_min
+        description: Longitud de la esquina sudoeste de la celda, en grados.
+      - name: lat_center
+        description: Latitud del centro de la celda, para ubicarla en un mapa.
+      - name: lon_center
+        description: Longitud del centro de la celda, para ubicarla en un mapa.
+      - name: cell_label
+        description: Etiqueta legible de la celda (latitud, longitud de la esquina sudoeste).
+
+  - name: fct_fire_detections
+    description: Tabla de hechos del esquema estrella. Una fila por detección, con sus medidas y las claves a las cuatro dimensiones.
+    columns:
+      - name: detection_id
+        description: Clave de la detección, la misma de staging.
+        data_tests:
+          - unique
+          - not_null
+      - name: date_day
+        description: Día de la detección. Clave a dim_date.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_day
+      - name: sensor
+        description: Sensor que hizo la detección. Clave a dim_satellite.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_satellite')
+                field: sensor
+      - name: heat_source_id
+        description: Tipo de fuente de calor (-1 si no trae tipo). Clave a dim_heat_source.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_heat_source')
+                field: heat_source_id
+      - name: cell_id
+        description: Celda de 1° × 1° donde cae la detección. Clave a dim_grid_cell.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_grid_cell')
+                field: cell_id
+      - name: acq_ts_utc
+        description: Momento de la detección, en UTC.
+      - name: latitude
+        description: Latitud del centro del píxel detectado.
+      - name: longitude
+        description: Longitud del centro del píxel detectado.
+      - name: confidence
+        description: Confianza de la detección (low, nominal, high).
+      - name: day_night
+        description: Si la detección fue de día o de noche.
+      - name: processing
+        description: SP (definitivo) o NRT (casi tiempo real).
+      - name: frp_mw
+        description: Potencia radiativa del foco (FRP), en megawatts.
+      - name: brightness_ti4_k
+        description: Temperatura de brillo del canal I4, en kelvin.
+      - name: brightness_ti5_k
+        description: Temperatura de brillo del canal I5, en kelvin.
