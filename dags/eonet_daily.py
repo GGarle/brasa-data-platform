@@ -68,7 +68,6 @@ def eonet_daily():
         log.info("%s: Parquet válido, %s geometrías", day, df.height)
         return extracted
 
-    @task
     # una sola a la vez entre todas las corridas: dos CREATE TABLE simultáneos chocan en Redshift
     @task(max_active_tis_per_dag=1)
     def create_table() -> None:
