@@ -51,3 +51,6 @@ counts:
 # reprocesa todo el rango (completed): como el pipeline es idempotente, no duplica
 backfill:
 	docker compose exec airflow-scheduler airflow backfill create --dag-id firms_daily --from-date $(FROM) --to-date $(TO) --reprocess-behavior completed
+
+dags: ## muestra los errores de importación de los DAGs en Airflow (tiene que decir "No data found")
+	docker compose exec airflow-scheduler airflow dags list-import-errors

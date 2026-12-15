@@ -56,3 +56,56 @@ models:
           - not_null
       - name: total_frp_mw
         description: Suma de la potencia radiativa (FRP) de esos focos, en megawatts.
+
+  
+  - name: mart_heat_sources
+    description: Focos por celda de 1° y tipo de fuente de calor (vegetación, volcán, fuente fija, offshore o sin clasificar).
+    columns:
+      - name: cell_id
+        description: Celda de 1° × 1°.
+        data_tests:
+          - not_null
+      - name: cell_label
+        description: Etiqueta legible de la celda (esquina sudoeste).
+      - name: lat_center
+        description: Latitud del centro de la celda.
+      - name: lon_center
+        description: Longitud del centro de la celda.
+      - name: heat_source
+        description: Tipo de fuente de calor según FIRMS.
+        data_tests:
+          - not_null
+      - name: is_fire
+        description: Verdadero si el tipo es incendio de vegetación; nulo si no se sabe.
+      - name: detections
+        description: Cantidad de focos de ese tipo en la celda.
+      - name: days_with_detections
+        description: Días con al menos un foco de ese tipo en la celda.
+      - name: total_frp_mw
+        description: Suma de la potencia radiativa (FRP), en megawatts.
+
+  - name: mart_hotspots_monthly
+    description: Ranking mensual de celdas de 1° por cantidad de focos de incendio (sin volcanes ni industria).
+    columns:
+      - name: year_month
+        description: Mes (YYYY-MM).
+        data_tests:
+          - not_null
+      - name: rank_in_month
+        description: Puesto de la celda en el mes; 1 es la celda con más focos.
+      - name: cell_id
+        description: Celda de 1° × 1°.
+        data_tests:
+          - not_null
+      - name: cell_label
+        description: Etiqueta legible de la celda (esquina sudoeste).
+      - name: lat_center
+        description: Latitud del centro de la celda.
+      - name: lon_center
+        description: Longitud del centro de la celda.
+      - name: detections
+        description: Focos de incendio en la celda ese mes.
+      - name: days_with_detections
+        description: Días del mes con al menos un foco en la celda.
+      - name: total_frp_mw
+        description: Suma de la potencia radiativa (FRP), en megawatts.
