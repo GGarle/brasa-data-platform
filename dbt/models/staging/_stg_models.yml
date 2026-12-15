@@ -64,4 +64,59 @@ models:
       - name: requested_date
         description: Día que el pipeline pidió a FIRMS (el día procesado por la corrida de Airflow).
       - name: ingested_at
+        description: Momento en que el pipeline cargó la fila. 
+         
+  - name: stg_eonet_events
+    description: Eventos naturales de EONET limpios, con fechas UTC. Una fila por evento y geometría.
+    columns:
+      - name: event_geometry_id
+        description: Clave de la fila (hash del evento y el momento de la geometría).
+        data_tests:
+          - unique
+          - not_null
+      - name: event_id
+        description: Identificador del evento en EONET. Se repite si el evento tiene varias geometrías.
+        data_tests:
+          - not_null
+      - name: title
+        description: Título del evento, tal como lo publica EONET.
+      - name: category_id
+        description: Categoría del evento (wildfires, floods, volcanoes, severeStorms…).
+        data_tests:
+          - not_null
+      - name: category_title
+        description: Nombre legible de la categoría.
+      - name: sources
+        description: Fuentes que reportaron el evento, separadas por coma.
+      - name: geometry_ts_utc
+        description: Momento de la geometría, en UTC. Suele ser 00:00 si la fuente no informa la hora.
+        data_tests:
+          - not_null
+      - name: event_date
+        description: Día de la geometría, en UTC.
+      - name: geometry_type
+        description: Point si EONET da un punto; Polygon si da un área (se guarda su centro).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["Point", "Polygon"]
+      - name: latitude
+        description: Latitud del punto, o del centro del polígono.
+        data_tests:
+          - not_null
+      - name: longitude
+        description: Longitud del punto, o del centro del polígono.
+        data_tests:
+          - not_null
+      - name: magnitude_value
+        description: Magnitud del evento, si la fuente la informa (por ejemplo, hectáreas en un incendio).
+      - name: magnitude_unit
+        description: Unidad de la magnitud.
+      - name: closed_ts_utc
+        description: Momento en que se cerró el evento, en UTC; nulo si seguía abierto al cargarlo.
+      - name: is_open
+        description: Verdadero si el evento seguía abierto al momento de la carga.
+      - name: requested_date
+        description: Día que el pipeline pidió a EONET (el día procesado por la corrida de Airflow).
+      - name: ingested_at
         description: Momento en que el pipeline cargó la fila.

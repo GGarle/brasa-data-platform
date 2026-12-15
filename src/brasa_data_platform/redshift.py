@@ -86,3 +86,55 @@ def load_day(conn, schema: str, df: pl.DataFrame, sensor: str, day: date) -> int
         conn.rollback()
         raise
     return len(rows)
+
+
+# --- EONET ---------------------------------------------------------------------------------
+
+EONET_TABLE = "raw_eonet_events"
+
+# capa raw: fechas como texto, tal como vienen de la API; los tipos finales van en dbt
+EONET_DDL = """
+create table if not exists {table} (
+    event_id varchar(32) not null,
+    title varchar(512),
+    category_id varchar(64),
+    category_title varchar(128),
+    sources varchar(256),
+    closed_at varchar(32),
+    geometry_date varchar(32) not null,
+    geometry_type varchar(16),
+    latitude double precision,
+    longitude double precision,
+    magnitude_value double precision,
+    magnitude_unit varchar(32),
+    _requested_date date not null,
+    _ingested_at timestamptz
+)
+sortkey (_requested_date)
+"""
+
+
+def create_eonet_table(conn, schema: str) -> None:
+    """Crea la tabla raw de EONET si no existe."""
+    cursor = conn.cursor()
+    cursor.execute(EONET_DDL.format(table=qualified(schema, EONET_TABLE)))
+    conn.commit()
+
+
+def load_eonet_day(conn, schema: str, df, day) -> int:
+    """Reemplaza un día de EONET: DELETE del día + INSERT en lotes, en una sola transacción."""
+    table = qualified(schema, EONET_TABLE)
+    columns = df.columns
+    rows = df.rows()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(f"delete from {table} where _requested_date = %s", (day,))
+        for start in range(0, len(rows), BATCH_SIZE):
+            batch = rows[start : start + BATCH_SIZE]
+            params = [value for row in batch for value in row]
+            cursor.execute(build_insert(table, columns, len(batch)), params)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return len(rows)
