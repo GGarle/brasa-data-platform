@@ -32,3 +32,27 @@ models:
         description: Potencia radiativa promedio por foco, en megawatts.
       - name: max_frp_mw
         description: Potencia radiativa del foco más intenso del día, en megawatts.
+
+  
+  - name: mart_events_with_hotspots
+    description: Para cada incendio reportado en EONET, los focos de FIRMS en su misma celda de 1° y en los días en que informó posición.
+    columns:
+      - name: event_id
+        description: Identificador del evento en EONET.
+        data_tests:
+          - unique
+          - not_null
+      - name: title
+        description: Título del evento.
+      - name: is_open
+        description: Verdadero si el evento sigue abierto.
+      - name: area_ha
+        description: Superficie del incendio en hectáreas, según la última posición informada.
+      - name: days_reported
+        description: Días en que el evento informó una posición.
+      - name: firms_detections
+        description: Focos de FIRMS en la celda del evento, en esos días.
+        data_tests:
+          - not_null
+      - name: total_frp_mw
+        description: Suma de la potencia radiativa (FRP) de esos focos, en megawatts.
