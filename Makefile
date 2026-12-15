@@ -51,3 +51,12 @@ counts:
 # reprocesa todo el rango (completed): como el pipeline es idempotente, no duplica
 backfill:
 	docker compose exec airflow-scheduler airflow backfill create --dag-id firms_daily --from-date $(FROM) --to-date $(TO) --reprocess-behavior completed
+
+dags: ## muestra los errores de importación de los DAGs en Airflow (tiene que decir "No data found")
+	docker compose exec airflow-scheduler airflow dags list-import-errors
+
+map: ## abre el mapa de las zonas con más focos de un mes (MONTH=2025-09 por defecto)
+	uv run --env-file .env scripts/map_hotspots.py $(or $(MONTH),2025-09)
+
+timeline: ## animación día por día de los focos (FROM=2025-08-01 TO=2025-10-31 por defecto)
+	uv run --env-file .env scripts/map_timeline.py $(or $(FROM),2025-08-01) $(or $(TO),2025-10-31)

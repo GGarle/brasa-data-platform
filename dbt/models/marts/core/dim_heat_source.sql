@@ -11,7 +11,7 @@ select 1, 'volcán', 'volcán activo', false
 union all
 select 2, 'fuente fija', 'industria, quema de gas u otra fuente que no se mueve', false
 union all
-select 3, 'offshore', 'detección sobre el mar, como plataformas petroleras', false
+select 3, 'offshore', 'detección sobre agua: mar, ríos, lagos o represas', false
 union all
 -- miembro "desconocido": las detecciones sin tipo apuntan acá y no se pierden en los joins
 select -1, 'sin clasificar', 'detección del NRT, que no trae tipo', null
