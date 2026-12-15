@@ -138,3 +138,39 @@ models:
         description: Temperatura de brillo del canal I4, en kelvin.
       - name: brightness_ti5_k
         description: Temperatura de brillo del canal I5, en kelvin.
+
+  
+  - name: dim_event
+    description: Dimensión de eventos naturales de EONET. Una fila por evento, con su versión vigente según el snapshot SCD2.
+    columns:
+      - name: event_id
+        description: Identificador del evento en EONET. Clave de la dimensión.
+        data_tests:
+          - unique
+          - not_null
+      - name: title
+        description: Título del evento, tal como lo publica EONET.
+      - name: category_id
+        description: Categoría del evento (wildfires, floods, severeStorms…).
+      - name: category_title
+        description: Nombre legible de la categoría.
+      - name: sources
+        description: Fuentes que reportaron el evento, separadas por coma.
+      - name: closed_ts_utc
+        description: Momento en que se cerró el evento; nulo si sigue abierto.
+      - name: is_open
+        description: Verdadero si el evento sigue abierto en su versión vigente.
+      - name: last_geometry_ts_utc
+        description: Momento de la última posición informada.
+      - name: last_latitude
+        description: Latitud de la última posición informada.
+      - name: last_longitude
+        description: Longitud de la última posición informada.
+      - name: magnitude_value
+        description: Magnitud en la última posición (por ejemplo, hectáreas en un incendio).
+      - name: magnitude_unit
+        description: Unidad de la magnitud.
+      - name: geometries
+        description: Cantidad de posiciones informadas hasta la versión vigente.
+      - name: valid_from
+        description: Desde cuándo rige esta versión del evento, según el snapshot.

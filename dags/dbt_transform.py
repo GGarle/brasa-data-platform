@@ -36,13 +36,20 @@ def dbt_transform():
         env=DBT_ENV,
         append_env=True,
     )
+    # el snapshot guarda la historia de cada evento (SCD2); los marts leen su versión vigente
+    snapshots = BashOperator(
+        task_id="build_snapshots",
+        bash_command=dbt_build("resource_type:snapshot"),
+        env=DBT_ENV,
+        append_env=True,
+    )
     marts = BashOperator(
         task_id="build_marts",
         bash_command=dbt_build("marts"),
         env=DBT_ENV,
         append_env=True,
     )
-    staging >> marts
+    staging >> snapshots >> marts
 
 
 dbt_transform()
