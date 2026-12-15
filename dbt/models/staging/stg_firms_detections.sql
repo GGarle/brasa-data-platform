@@ -1,40 +1,27 @@
--- staging de detecciones FIRMS: tipos finales, timestamp UTC, nombres claros y sin duplicados
+-- staging de eventos EONET: fechas como timestamp UTC, nombres claros y sin duplicados
 
 with source as (
 
-    select * from {{ source('firms', 'raw_firms_detections') }}
+    select * from {{ source('eonet', 'raw_eonet_events') }}
 
 ),
 
 typed as (
 
     select
-        sensor,
-        satellite,
-        instrument,
+        event_id,
+        title,
+        category_id,
+        category_title,
+        sources,
+        -- EONET usa ISO 8601 con Z (2026-11-27T19:00:00Z); se pasa a timestamp UTC
+        cast(replace(replace(geometry_date, 'T', ' '), 'Z', '') as timestamp) as geometry_ts_utc,
+        cast(replace(replace(closed_at, 'T', ' '), 'Z', '') as timestamp) as closed_ts_utc,
+        geometry_type,
         latitude,
         longitude,
-        -- acq_time viene como HHMM sin ceros adelante (321 = 03:21), se rellena antes de convertir
-        to_timestamp(acq_date || ' ' || lpad(acq_time, 4, '0'), 'YYYY-MM-DD HH24MI') as acq_ts_utc,
-        cast(acq_date as date) as acq_date,
-        bright_ti4 as brightness_ti4_k,
-        bright_ti5 as brightness_ti5_k,
-        frp as frp_mw,
-        scan,
-        track,
-        case confidence
-            when 'l' then 'low'
-            when 'n' then 'nominal'
-            when 'h' then 'high'
-        end as confidence,
-        case daynight
-            when 'D' then 'day'
-            when 'N' then 'night'
-        end as day_night,
-        type as detection_type,  -- solo SP: 0 vegetación, 1 volcán, 2 fuente estática, 3 offshore
-        version,
-        _source_product as source_product,
-        case when _source_product like '%_SP' then 'SP' else 'NRT' end as processing,
+        magnitude_value,
+        magnitude_unit,
         _requested_date as requested_date,
         _ingested_at as ingested_at
     from source
@@ -43,11 +30,11 @@ typed as (
 
 deduplicated as (
 
-    -- defensa extra: si la misma detección llegara dos veces, queda la carga más reciente
+    -- si la misma geometría llegara dos veces, queda la carga más reciente
     select
         *,
         row_number() over (
-            partition by sensor, acq_ts_utc, latitude, longitude
+            partition by event_id, geometry_ts_utc
             order by ingested_at desc
         ) as row_num
     from typed
@@ -55,29 +42,23 @@ deduplicated as (
 )
 
 select
-    -- clave de la detección: mismo sensor, momento y punto = misma detección
-    md5(
-        sensor || '|' || cast(acq_ts_utc as varchar) || '|'
-        || cast(latitude as varchar) || '|' || cast(longitude as varchar)
-    ) as detection_id,
-    sensor,
-    satellite,
-    instrument,
-    processing,
-    source_product,
-    acq_ts_utc,
-    acq_date,
+    -- clave: un evento puede tener varias geometrías en el mismo día, a distintas horas
+    md5(event_id || '|' || cast(geometry_ts_utc as varchar)) as event_geometry_id,
+    event_id,
+    title,
+    category_id,
+    category_title,
+    sources,
+    geometry_ts_utc,
+    cast(geometry_ts_utc as date) as event_date,
+    geometry_type,
     latitude,
     longitude,
-    brightness_ti4_k,
-    brightness_ti5_k,
-    frp_mw,
-    scan,
-    track,
-    confidence,
-    day_night,
-    detection_type,
-    version,
+    magnitude_value,
+    magnitude_unit,
+    closed_ts_utc,
+    -- estado al momento de la carga; la historia de cada evento la guarda el snapshot SCD2
+    closed_ts_utc is null as is_open,
     requested_date,
     ingested_at
 from deduplicated

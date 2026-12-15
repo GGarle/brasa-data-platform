@@ -1,4 +1,4 @@
-# tablas que carga el DAG de ingesta; dbt las lee pero no las crea
+# tablas que cargan los DAGs de ingesta; dbt las lee pero no las crea
 version: 2
 
 sources:
@@ -8,3 +8,10 @@ sources:
     tables:
       - name: raw_firms_detections
         description: Una fila por detección, tal como vino de la API, más columnas de auditoría.
+
+  - name: eonet
+    description: Eventos naturales de NASA EONET cargados crudos por Airflow.
+    schema: "{{ target.schema }}"
+    tables:
+      - name: raw_eonet_events
+        description: Una fila por evento y geometría del día, tal como vino de la API, más columnas de auditoría.

@@ -89,7 +89,8 @@ def firms_daily():
         log.info("%s %s: Parquet válido, %s filas", sensor, day, df.height)
         return extracted
 
-    @task
+        # una sola a la vez entre todas las corridas: dos CREATE TABLE simultáneos chocan en Redshift
+    @task(max_active_tis_per_dag=1)
     def create_table() -> None:
         """Crea la tabla raw en Redshift si no existe; corre en paralelo a la extracción."""
         from brasa_data_platform.redshift import create_raw_table, get_connection
