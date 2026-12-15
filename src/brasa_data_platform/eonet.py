@@ -31,6 +31,12 @@ def to_eonet_bbox(firms_bbox: str) -> str:
     return ",".join([west, north, east, south])
 
 
+def in_bbox(latitude: float, longitude: float, firms_bbox: str) -> bool:
+    """Si el punto cae dentro de la caja, escrita en el orden de FIRMS (O, S, E, N)."""
+    west, south, east, north = (float(value) for value in firms_bbox.split(","))
+    return west <= longitude <= east and south <= latitude <= north
+
+
 def fetch_events(day: date, bbox: str) -> list[dict]:
     """Trae los eventos con alguna geometría en el día pedido, estén abiertos o cerrados."""
     params = {"start": day.isoformat(), "end": day.isoformat(), "status": "all", "bbox": bbox}
@@ -56,8 +62,8 @@ def centroid(geometry: dict) -> tuple[float, float]:
     return latitude, longitude
 
 
-def flatten_events(events: list[dict], day: date) -> pl.DataFrame:
-    """Una fila por geometría del día pedido; las de otros días de cada evento quedan afuera."""
+def flatten_events(events: list[dict], day: date, firms_bbox: str) -> pl.DataFrame:
+    """Una fila por geometría del día pedido y dentro de la región; el resto queda afuera."""
     rows = []
     for event in events:
         category = event["categories"][0] if event["categories"] else {}
@@ -67,6 +73,10 @@ def flatten_events(events: list[dict], day: date) -> pl.DataFrame:
             if geometry["date"][:10] != day.isoformat():
                 continue
             latitude, longitude = centroid(geometry)
+            # el filtro bbox de EONET no es estricto: trae eventos que en algún momento tocaron
+            # la región (icebergs antárticos, tormentas del Caribe); acá queda solo lo de adentro
+            if not in_bbox(latitude, longitude, firms_bbox):
+                continue
             magnitude = geometry.get("magnitudeValue")
             rows.append(
                 {

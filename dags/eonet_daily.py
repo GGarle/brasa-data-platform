@@ -40,9 +40,9 @@ def eonet_daily():
 
         day = get_current_context()["data_interval_start"].date()
         # la región sale de la misma Variable que usa FIRMS, así las dos fuentes cubren lo mismo
-        bbox = to_eonet_bbox(Variable.get("firms_bbox", default=DEFAULT_BBOX))
-        events = fetch_events(day, bbox)
-        df = add_metadata(flatten_events(events, day), day)
+        firms_bbox = Variable.get("firms_bbox", default=DEFAULT_BBOX)
+        events = fetch_events(day, to_eonet_bbox(firms_bbox))
+        df = add_metadata(flatten_events(events, day, firms_bbox), day)
         path = parquet_path(DATA_DIR, day)
         write_parquet(df, path)
         log.info("%s: %s eventos, %s geometrías del día -> %s", day, len(events), df.height, path)
