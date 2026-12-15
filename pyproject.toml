@@ -21,6 +21,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "dbt-redshift>=1.11",
+    "folium>=1.0.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
