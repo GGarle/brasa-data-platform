@@ -1,162 +1,155 @@
 # Brasa
 
-Pipeline de datos que trae todos los días las detecciones satelitales de focos de calor en Sudamérica (NASA FIRMS), las guarda en Parquet y las carga en Amazon Redshift, orquestado con Airflow.
+Pipeline de datos sobre focos de calor en Sudamérica. Toma las detecciones satelitales de **NASA FIRMS** y los eventos naturales de **NASA EONET**, y los lleva a un modelo dimensional en Redshift. Todo el flujo está orquestado con Airflow y modelado con dbt.
 
-> Estado: extracción, staging en Parquet y carga a Redshift funcionando, con backfill e idempotencia probados. En desarrollo: modelado con dbt (staging, esquema estrella y marts).
+![Flujo del pipeline](docs/brasa-flujo.png)
 
-## Qué hace
+## Preguntas que responde
 
-Cada día el pipeline:
-
-1. Consulta qué fechas tiene publicadas NASA para cada producto satelital.
-2. Elige el producto definitivo (SP) si cubre el día, o el rápido (NRT) si todavía no.
-3. Trae las detecciones de dos sensores VIIRS (NOAA-20 y NOAA-21) en paralelo.
-4. Las guarda en Parquet, un archivo por sensor y día.
-5. Las carga en Redshift, reemplazando ese sensor y ese día.
-
-El histórico se carga con el backfill nativo de Airflow, usando el mismo DAG.
+- ¿Dónde se concentran los focos de calor cada mes y cómo cambia ese ranking?
+- ¿Qué focos son incendios de vegetación y cuáles son volcanes, fuentes fijas (industria, quemadores de gas) o detecciones sobre agua?
+- ¿Cuántas detecciones satelitales tiene cada incendio que NASA registra como evento?
+- ¿Cómo evoluciona un evento a lo largo del tiempo? Esto se guarda como historial SCD2.
 
 ## Arquitectura
 
-```mermaid
-flowchart LR
-    A[NASA FIRMS API] --> B[Extracción<br/>Python + Polars]
-    B --> C[(Parquet local<br/>bronze)]
-    C --> D[(Redshift<br/>raw_firms_detections)]
-    D -.-> E[dbt staging<br/>silver]
-    E -.-> F[dbt marts<br/>gold]
-```
-
-Orquestación: Airflow 3 (LocalExecutor) sobre Docker Compose. Las líneas punteadas están en desarrollo.
-
-Es un ELT centrado en el warehouse, con capas medallion: primero se carga el dato crudo y después se transforma dentro de Redshift.
-
-## Stack
-
-| Pieza | Herramienta | Por qué |
+| Capa | Herramienta | Qué hace |
 |---|---|---|
-| Orquestación | Airflow 3.4 | DAG diario con reintentos y backfill desde la interfaz |
-| Executor | LocalExecutor | Un solo nodo y carga diaria liviana; Celery + Redis no se justifica |
-| Extracción | Python + requests + Polars | Polars: menos memoria, usa todos los núcleos y escala al histórico sin cambiar de herramienta |
-| Staging | Parquet en volumen local | Columnar y comprimido (~20 bytes por detección) |
-| Warehouse | Amazon Redshift | Destino del modelo y de las consultas |
-| Modelado | dbt (en desarrollo) | Transformaciones en SQL con tests |
-| Dependencias | uv | Lockfile reproducible; `requirements.txt` se exporta para la imagen de Airflow |
-| Calidad de código | ruff + pytest + GitHub Actions | Lint, formato y tests en cada Pull Request |
+| Fuentes | FIRMS API, EONET API v3 | FIRMS: detecciones VIIRS de NOAA-20 y NOAA-21. EONET: eventos naturales con geometría. |
+| Orquestación | Airflow 3.4 (LocalExecutor, Docker Compose) | Tres DAGs que se disparan entre sí, con reintentos, logs y validaciones intermedias. |
+| Data lake | Parquet particionado por día | Copia cruda de cada extracción, para poder recargar sin volver a llamar a la API. |
+| Warehouse | Redshift | Tablas `raw_*` cargadas por los DAGs. |
+| Transformación | dbt-core + dbt-redshift | staging → snapshot → estrella → marts, con tests. |
+| Visualización | folium, Leaflet | Mapas de calor y una app HTML con vistas directiva, analítica y operativa. |
 
-## Datos
+### DAGs
 
-**Fuente:** [NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/api/area/), detecciones VIIRS de NOAA-20 y NOAA-21 sobre un rectángulo que cubre Sudamérica (`-82,-56,-34,13`).
+| DAG | Schedule | Tareas |
+|---|---|---|
+| `firms_daily` | Todos los días a las 06:00 UTC | Consulta qué productos están disponibles, extrae cada sensor en paralelo (dynamic task mapping), valida el Parquet, carga en Redshift, compara las filas cargadas contra las esperadas y dispara `dbt_transform`. |
+| `eonet_daily` | Todos los días a las 06:00 UTC | Extrae los eventos del día, filtra los que caen dentro de la región, valida, carga, compara filas y dispara `dbt_transform`. |
+| `dbt_transform` | Sin schedule (lo disparan los DAGs anteriores) | `build_staging` → `build_snapshots` → `build_marts`. Cada paso corre `dbt build`, así que los modelos y sus tests se ejecutan juntos. |
 
-**Productos:** SP (procesamiento estándar, definitivo, publicado meses después) y NRT (casi tiempo real, disponible en horas). El pipeline consulta `data_availability` en cada corrida y elige solo.
+En los backfills no se dispara dbt en cada día: una tarea `short_circuit` lo saltea cuando `run_type` es `backfill`. Al terminar la recarga, dbt se corre una sola vez a mano.
 
-**Volumen medido:** entre ~7.000 (diciembre) y ~14.500 (septiembre) detecciones por día y por sensor. En Parquet son unos 120 MB por año con los dos sensores.
+## Modelo de datos
 
-**Precauciones al analizar:**
+![Del dato crudo a las preguntas](docs/brasa-modelo.png)
 
-- Una detección es un píxel anómalamente caliente, no un incendio confirmado: el número de detecciones no es el número de incendios ni la superficie quemada.
-- El satélite no ve a través de las nubes: cero detecciones no siempre significa cero fuego.
-- La columna `type` (solo en SP) distingue vegetación, volcanes y fuentes estáticas como industrias; no distingue fuego natural de provocado.
-- No se mezclan sensores a lo largo del tiempo: más satélites mirando generan más detecciones aunque no haya más fuego.
+**Staging** (`stg_*`, vistas): limpieza, tipos, claves y deduplicación.
 
-**Atribución:** We acknowledge the use of data and/or imagery from NASA's Fire Information for Resource Management System (FIRMS) (https://www.earthdata.nasa.gov/firms), part of NASA's Earth Science Data and Information System (ESDIS).
+- `stg_firms_detections`
+- `stg_eonet_events`
 
-## Cómo correrlo
+**Snapshot** (SCD2): `snp_eonet_events` usa la estrategia `check` sobre la fecha de cierre, la última geometría y la magnitud. Si NASA actualiza un evento, se cierra la versión anterior (`dbt_valid_to`) y se abre una nueva.
 
-**Requisitos:** Docker Desktop (con al menos 4 GB de memoria asignados), una `MAP_KEY` gratuita de FIRMS ([pedirla acá](https://firms.modaps.eosdis.nasa.gov/api/map_key/)) y acceso a un Redshift. Para desarrollo local, además, [uv](https://docs.astral.sh/uv/).
+**Estrella** (`marts/core`):
 
-**1. Configuración.** Copiar `.env.example` como `.env` y completar:
+| Modelo | Tipo | Grano |
+|---|---|---|
+| `fct_fire_detections` | Hechos | Una detección satelital |
+| `dim_date` | Dimensión | Un día; incluye estación del año y temporada de quemas (julio a octubre) |
+| `dim_satellite` | Dimensión | Un sensor (NOAA-20, NOAA-21) |
+| `dim_heat_source` | Dimensión | Tipo de fuente: vegetación, volcán, fuente fija, sobre agua, sin clasificar |
+| `dim_grid_cell` | Dimensión | Celda de 1° × 1°, calculada con la macro `grid_cell_id` |
+| `dim_event` | Dimensión | Versión vigente de cada evento EONET, tomada del snapshot |
 
-| Variable | Qué es |
+**Marts** (tablas agregadas, una por pregunta):
+
+| Modelo | Responde |
 |---|---|
-| `FIRMS_MAP_KEY` | Clave de la API de FIRMS |
-| `AIRFLOW_UID` | Usuario de los contenedores (`50000` en Windows y Mac) |
-| `FERNET_KEY` | Clave para encriptar conexiones y variables de Airflow |
-| `REDSHIFT_HOST`, `REDSHIFT_PORT`, `REDSHIFT_DB` | Conexión a Redshift |
-| `REDSHIFT_USER`, `REDSHIFT_PASSWORD` | Credenciales |
-| `REDSHIFT_SCHEMA` | Schema donde se crean las tablas |
+| `mart_detections_daily` | Detecciones y FRP por día y sensor |
+| `mart_hotspots_monthly` | Ranking mensual de celdas con más focos de incendio |
+| `mart_heat_sources` | Focos persistentes que no son incendios (volcanes, fuentes fijas, sobre agua) |
+| `mart_events_with_hotspots` | Cruce de cada incendio EONET con las detecciones FIRMS de su celda y día |
 
-Para generar una `FERNET_KEY`:
+Las columnas de los modelos de la estrella y de los marts están documentadas en los `.yml` y se publican en Redshift con `persist_docs`.
 
-```bash
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-```
+## Calidad de datos
 
-**2. Levantar Airflow:**
-
-```bash
-docker compose build
-docker compose up airflow-init
-docker compose up -d
-```
-
-Interfaz en http://localhost:8080 (usuario `airflow`, contraseña `airflow`).
-
-**3. Correr el pipeline.** Activar el DAG `firms_daily`. Corre solo todos los días a las 06:00 UTC. Para el histórico: **Trigger → Backfill**, elegir el rango de fechas.
-
-**4. Verificar la carga:**
-
-```bash
-uv run --env-file .env scripts/check_raw_counts.py
-```
-
-Muestra las filas por sensor y día en Redshift.
-
-**Tests y lint**, igual que en CI:
-
-```bash
-uv run ruff check .
-uv run ruff format --check .
-uv run pytest
-```
-
-## Estructura del repositorio
-
-```text
-dags/
-  firms_daily.py        DAG diario: disponibilidad → extracción → carga
-  smoke_test.py         DAG de prueba del entorno
-src/brasa_data_platform/
-  firms.py              extracción: disponibilidad, elección SP/NRT, descarga, Parquet
-  redshift.py           carga: conexión, tabla raw, carga idempotente
-  transform.py          transformaciones con Polars
-tests/                  tests unitarios (sin red ni Redshift)
-scripts/                exploración de la API y verificaciones
-docker-compose.yaml     Airflow 3 con LocalExecutor
-Dockerfile              imagen de Airflow con las dependencias del proyecto
-```
+- **En Airflow:** cada carga valida el Parquet (esquema y filas) antes de escribir en Redshift, y después hace un `count(*)` contra lo esperado. Si no coincide, la corrida falla.
+- **En dbt:** tests genéricos (`unique`, `not_null`, `accepted_values`, `relationships` entre la tabla de hechos y cada dimensión) y tests singulares.
+- **En el repo:** ruff y pytest corren en GitHub Actions en cada PR.
 
 ## Decisiones de diseño
 
-**Un día por corrida, según el intervalo de datos.** El DAG usa `CronDataIntervalTimetable("0 6 * * *")`: cada corrida procesa el día en que empieza su intervalo y se ejecuta al cerrarlo, cuando NASA ya publicó ese día. El día sale de `data_interval_start`, nunca de la fecha actual, así funciona igual en corridas diarias y en backfill. (En Airflow 3, un horario cron común no genera intervalos de datos; por eso este timetable).
+- **SP o NRT por sensor y día.** FIRMS publica dos productos: SP (*standard processing*, definitivo) y NRT (*near real-time*). Para cada sensor y día se usa SP si está disponible y NRT si no. NRT no trae el tipo de fuente, así que esas detecciones quedan como "sin clasificar".
+- **Cargas idempotentes.** Cada carga borra el día y lo vuelve a insertar (`DELETE` + `INSERT`). Reprocesar un día no duplica filas.
+- **dbt en un venv aparte dentro de la misma imagen** (`/opt/dbt-venv`). Así sus dependencias no chocan con las de Airflow y no hace falta otro contenedor.
+- **Un solo schema.** El cluster de Redshift es compartido y el usuario de Redshift asignado no puede crear schemas. Por eso las capas se distinguen por prefijo: `raw_`, `stg_`, `snp_`, `dim_`, `fct_`, `mart_`.
+- **Filtro de región propio para EONET.** El filtro por bbox de la API no es estricto: devuelve, por ejemplo, icebergs y tormentas tropicales fuera de la región. Por eso cada geometría se vuelve a filtrar contra la bbox de FIRMS. Los polígonos se reducen a su centroide.
+- **`create_table` de a una.** La tarea tiene `max_active_tis_per_dag=1`, porque dos `CREATE TABLE` simultáneos chocan en el catálogo de Redshift durante un backfill.
 
-**SP o NRT, decidido en cada corrida.** No hay una fecha de corte fija: el pipeline consulta la disponibilidad publicada por NASA. Cuando NASA publica el SP de un período, el pipeline lo toma solo.
+## Limitaciones conocidas
 
-**Idempotencia en las dos capas.**
+- La celda de 1° es una aproximación: si dos eventos EONET comparten celda y día, en `mart_events_with_hotspots` reciben las mismas detecciones.
+- Los días cargados con NRT no permiten separar incendios de otras fuentes de calor.
+- EONET registra solo una parte de los incendios. Los focos sin evento asociado no significan que no haya fuego.
 
-- Parquet: la ruta depende solo del sensor y el día (`sensor=NOAA20/acq_date=2025-09-10/data.parquet`). Reprocesar pisa el archivo. Si un día se cargó como NRT y se reprocesa con el SP disponible, el SP lo reemplaza.
-- Redshift: en una transacción se borra el sensor y el día y se vuelven a insertar. Si algo falla, rollback.
+## Cómo correrlo
 
-Probado: dos backfills completos sobre los mismos días dejan los mismos conteos.
+Requisitos: Docker, `make`, [uv](https://docs.astral.sh/uv/), una MAP_KEY de FIRMS y acceso a un cluster de Redshift.
 
-**Esquema fijo en la extracción.** Un día sin detecciones o un día NRT (que no trae `type`) generan un Parquet con las mismas columnas y tipos que el resto.
+```bash
+cp .env.example .env        # completar la MAP_KEY de FIRMS y las credenciales de Redshift
+make install                # entorno local para tests, mapas y la app
+make build                  # imagen de Airflow con el venv de dbt
+make init                   # base de Airflow, una sola vez
+make up                     # Airflow queda en http://localhost:8080
+```
 
-**Capas con prefijos.** El usuario de Redshift no puede crear schemas, así que las capas se separan dentro del schema asignado: `raw_`, `stg_`, y `dim_` / `fct_` / `mart_`.
+El `.env` está en `.gitignore` y nunca se versiona. Los mensajes de error no incluyen la URL de FIRMS, porque esa URL lleva la MAP_KEY.
 
-**Carga en lotes.** Inserts de 1.000 filas por consulta para reducir los viajes al servidor. La tabla raw tiene `sortkey (_requested_date)` para que los borrados y filtros por día no recorran toda la tabla.
+| Comando | Qué hace |
+|---|---|
+| `make up` / `make down` | Levanta o baja Airflow |
+| `make check` | ruff + pytest |
+| `make dags` | Lista los errores de importación de los DAGs |
+| `make backfill FROM=AAAA-MM-DD TO=AAAA-MM-DD` | Recarga un rango de días de FIRMS |
+| `make counts` | Filas cargadas por día, sensor y producto |
+| `make map MONTH=AAAA-MM` | Mapa de calor del mes, con el ranking de celdas → `data/maps/` |
+| `make timeline FROM=AAAA-MM-DD TO=AAAA-MM-DD` | Animación día a día → `data/maps/` |
+| `make app FROM=AAAA-MM-DD TO=AAAA-MM-DD` | App con las tres vistas → `data/app/` |
 
-**Seguridad.** Las credenciales viven solo en `.env` (fuera del repo). Los errores HTTP se arman sin la URL, porque la URL de FIRMS contiene la `MAP_KEY`.
+## Mapas y app
 
-**Staging local en vez de S3.** El staging en Parquet vive en un volumen local montado en los contenedores. No se usa S3 porque el acceso no está garantizado en el entorno disponible; la carga a Redshift se hace desde Python.
+`make map` genera un mapa de calor de los focos de incendio del mes. Las celdas con más detecciones aparecen numeradas y además se muestran en una tabla. `make timeline` anima el mismo dato día por día, con controles de reproducción. En los dos mapas hay una capa aparte para las fuentes que no son incendios (volcanes, fuentes fijas, detecciones sobre agua), así no se confunden con fuego.
 
-## Limitaciones y trabajo futuro
+`make app` arma un solo HTML con los datos adentro, que se abre sin servidor y sin conexión a Redshift. Tiene tres vistas sobre el mismo mapa:
 
-- Modelado con dbt: staging, esquema estrella y marts (en desarrollo).
-- Asignación de país a cada detección mediante cruce espacial con límites administrativos.
-- Segunda fuente: NASA EONET (eventos naturales catalogados), con historial de cambios (SCD2).
-- Histórico mundial y procesamiento distribuido (Spark + Iceberg) como evolución hacia un lakehouse.
-- En producción, Airflow correría en un servicio administrado (por ejemplo Amazon MWAA) en vez de Docker local.
+| Vista | Para quién | Qué muestra |
+|---|---|---|
+| Directiva | Quien decide y necesita el resumen | Focos del mes, comparación con el mismo mes del año anterior, las 5 zonas más afectadas y una frase que lo resume |
+| Analítica | Quien estudia el fenómeno | La temporada día por día con reproducir y pausar, el ranking del mes y las capas de calor que no es incendio y de eventos EONET |
+| Operativa | Quien tiene que salir a combatir | Zonas con fuego en las últimas 72 horas, ordenadas por intensidad, marcadas como nuevas, en crecimiento, estables o en baja, con la coordenada del punto más activo |
 
-## Video
+La vista operativa es una demostración sobre datos históricos. En operación se alimentaría con el producto NRT de FIRMS, que se publica unas 3 horas después del paso del satélite.
 
-Link al video de defensa: _pendiente_.
+## Validación contra fuentes externas
+
+En septiembre de 2026 el INPE informó que los focos en el estado de Amazonas casi se cuadruplicaron respecto de septiembre de 2025, con Novo Aripuanã y Apuí a la cabeza del área quemada y una concentración inusual de fuego alrededor de Manaus. La consulta `docs/validacion_amazonas.sql` compara los mismos meses en el modelo:
+
+| Zona | Sep 2025 | Sep 2026 | Cambio |
+|---|---|---|---|
+| Amazonas (rectángulo aproximado) | 21.397 | 58.727 | ×2,7 |
+| Alrededores de Manaus (celdas -4, -60 y -4, -59) | 1.183 | 8.597 | ×7,3 |
+| Apuí / Novo Aripuanã (celda -7, -60) | 159 | 5.473 | ×34 |
+
+Los números absolutos no se comparan con los del INPE, que cuenta con un único satélite de referencia y solo dentro de Brasil. Lo que coincide es dónde se quemó y cuánto cambió.
+
+## Estructura
+
+```
+dags/            firms_daily, eonet_daily, dbt_transform
+src/brasa_data_platform/
+                 firms.py, eonet.py, redshift.py, transform.py
+dbt/
+  models/staging/
+  models/marts/core/    estrella
+  models/marts/         marts
+  snapshots/            SCD2 de eventos EONET
+  macros/               grid_cell_id
+scripts/         mapas (folium) y app (build_app.py + app_template.html)
+tests/           pytest
+docs/            diagramas y consulta de validación
+```
