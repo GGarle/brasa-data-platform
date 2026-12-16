@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brasa · focos de calor en Sudamérica</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+<style>
+  :root {
+    --bg: #111418; --panel: #1a1f25; --line: #2b323b; --text: #e9ecef; --muted: #98a2ad;
+    --fire: #fc4e2a; --accent: #ff922b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+               font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { height: 56px; display: flex; align-items: center; gap: 24px; padding: 0 18px;
+           border-bottom: 1px solid var(--line); background: var(--panel); }
+  .brand { font-size: 18px; font-weight: 700; letter-spacing: .3px; }
+  .brand span { color: var(--fire); }
+  .sub { color: var(--muted); font-size: 12px; }
+  nav { display: flex; gap: 4px; margin-left: auto; }
+  nav button { background: none; border: 1px solid transparent; color: var(--muted); padding: 7px 14px;
+               border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+  nav button:hover { color: var(--text); }
+  nav button.on { color: var(--text); background: #262d35; border-color: var(--line); }
+  main { position: absolute; top: 56px; bottom: 0; left: 0; right: 0; display: flex; }
+  #map { flex: 1; background: #0b0d10; }
+  aside { width: 390px; overflow-y: auto; padding: 16px 18px 90px; border-left: 1px solid var(--line);
+          background: var(--panel); }
+  h2 { font-size: 15px; margin: 0 0 4px; }
+  h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted);
+       margin: 20px 0 8px; }
+  .lead { color: var(--muted); margin: 0 0 12px; }
+  .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .kpi { background: #20262d; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .kpi b { display: block; font-size: 22px; line-height: 1.2; }
+  .kpi small { color: var(--muted); }
+  .up { color: #ff6b6b; } .down { color: #51cf66; }
+  .story { background: #2a1d14; border: 1px solid #5c3716; border-radius: 10px; padding: 10px 12px;
+           margin-top: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chips button { background: #20262d; border: 1px solid var(--line); color: var(--text); font: inherit;
+                  padding: 4px 10px; border-radius: 14px; cursor: pointer; }
+  .chips button.on { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+  td:first-child, th:first-child, td:nth-child(2), th:nth-child(2) { text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  tr.click { cursor: pointer; } tr.click:hover { background: #232a32; }
+  .tag { display: inline-block; font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 4px;
+         color: #111; }
+  .note { color: var(--muted); font-size: 11.5px; margin-top: 14px; }
+  svg text { fill: var(--muted); font-size: 10.5px; }
+  #player { position: absolute; left: 14px; bottom: 14px; right: 404px; z-index: 1000; display: none;
+            align-items: center; gap: 12px; background: rgba(26,31,37,.94); border: 1px solid var(--line);
+            border-radius: 12px; padding: 10px 14px; }
+  #player button { width: 36px; height: 36px; border-radius: 18px; border: none; background: var(--accent);
+                   color: #111; font-size: 15px; cursor: pointer; }
+  #player input[type=range] { flex: 1; accent-color: var(--accent); }
+  #player select { background: #20262d; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+                   padding: 4px; font: inherit; }
+  #dayLabel { min-width: 150px; font-weight: 700; font-size: 14px; }
+  .num-marker { background: #fff; color: #111; border: 2px dashed #111; border-radius: 50%; font-weight: 700;
+                text-align: center; line-height: 20px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="brand">Bra<span>sa</span></div>
+    <div class="sub" id="source"></div>
+  </div>
+  <nav>
+    <button data-view="directiva" class="on">Directiva</button>
+    <button data-view="analitica">Analítica</button>
+    <button data-view="operativa">Operativa</button>
+  </nav>
+</header>
+<main>
+  <div id="map"></div>
+  <aside id="panel"></aside>
+  <div id="player">
+    <button id="play" title="Reproducir o pausar">▶</button>
+    <div id="dayLabel"></div>
+    <input id="slider" type="range" min="0" value="0">
+    <select id="speed" title="Velocidad">
+      <option value="900">lento</option>
+      <option value="450" selected>normal</option>
+      <option value="180">rápido</option>
+    </select>
+  </div>
+</main>
+
+<script>
+// los datos los inserta scripts/build_app.py al generar el archivo
+const DATA = /*DATOS*/null;
+
+// ---------- utilidades ----------
+const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+                "septiembre", "octubre", "noviembre", "diciembre"];
+const fmt = n => Math.round(n).toLocaleString("es-AR");
+const times = r => r.toLocaleString("es-AR", { maximumFractionDigits: 1 });
+const monthName = ym => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
+const dayName = d => `${Number(d.slice(8))} de ${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
+const GRADIENT = { 0.2: "#fd8d3c", 0.45: "#fc4e2a", 0.7: "#e31a1c", 1: "#800026" };
+const NON_FIRE = { "volcán": ["#be4bdb", "volcán"], "fuente fija": ["#22b8cf", "fuente fija"],
+                   "offshore": ["#4c6ef5", "sobre agua"] };
+const TREND = { nuevo: ["#ff6b6b", "NUEVO"], crece: ["#ff922b", "CRECE"],
+                estable: ["#fcc419", "ESTABLE"], baja: ["#868e96", "BAJA"] };
+
+// ---------- datos derivados ----------
+const days = DATA.days;
+const heatByDay = days.map(() => []);
+for (const [i, lat, lon, count, frp] of DATA.heat) heatByDay[i].push([lat, lon, count, frp]);
+// la escala del calor toma un percentil alto y no el máximo: un solo incendio enorme
+// dejaría a todo el resto casi transparente
+const percentile = (values, q) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted.length ? Math.max(1, sorted[Math.floor((sorted.length - 1) * q)]) : 1;
+};
+// exponente menor que 1: levanta un poco las zonas medianas sin pintar de rojo las chicas
+const intensity = (value, scale) => Math.min(1, (value / scale) ** 0.75);
+const heatScale = percentile(DATA.heat.map(r => r[3]), 0.98);
+
+// totales por mes a partir del resumen diario (incluye temporadas fuera del período del mapa)
+const monthly = {};
+for (const [date, all, fire, frp] of DATA.daily) {
+  const ym = date.slice(0, 7);
+  monthly[ym] ??= { all: 0, fire: 0, frp: 0, days: 0 };
+  monthly[ym].all += all; monthly[ym].fire += fire; monthly[ym].frp += frp; monthly[ym].days += 1;
+}
+// para comparar días de años distintos se usan todas las detecciones (el NRT no clasifica)
+const allPerDay = Object.fromEntries(DATA.daily.map(([date, all]) => [date, all]));
+const lastYear = d => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`;
+const shift = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
+const topByMonth = {};
+for (const [ym, rank, label, lat, lon, det, d, frp] of DATA.top) {
+  (topByMonth[ym] ??= []).push({ rank, label, lat, lon, det, days: d, frp });
+}
+const periodMonths = [...new Set(days.map(d => d.slice(0, 7)))];
+
+document.getElementById("source").textContent =
+  `NASA FIRMS (VIIRS) y NASA EONET · ${dayName(DATA.period.from)} a ${dayName(DATA.period.to)}`;
+
+// ---------- mapa ----------
+const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/{s}/MapServer/tile/{z}/{y}/{x}";
+const esri = name => L.tileLayer(ESRI.replace("{s}", name), { attribution: "Esri", maxZoom: 16 });
+const dark = L.layerGroup([esri("Canvas/World_Dark_Gray_Base"), esri("Canvas/World_Dark_Gray_Reference")]);
+const map = L.map("map", { zoomControl: true, layers: [dark] }).setView([-12, -58], 5);
+// maxZoom: leaflet.heat divide la intensidad por 2 por cada nivel de zoom que falta hasta maxZoom;
+// sin fijarlo toma el del mapa (16) y a la escala del continente el calor queda casi invisible
+const heat = L.heatLayer([], { radius: 10, blur: 14, minOpacity: 0.05, max: 1, maxZoom: 5, gradient: GRADIENT }).addTo(map);
+const overlay = L.layerGroup().addTo(map);       // lo que cambia con cada vista
+const nonFireLayer = L.layerGroup();
+const eventsLayer = L.layerGroup();
+// las capas se prenden y apagan desde el control del mapa, igual en las tres vistas
+L.control.layers({ "Mapa oscuro": dark, "Satélite": esri("World_Imagery") },
+                 { "Calor que no es incendio": nonFireLayer, "Incendios con nombre (EONET)": eventsLayer },
+                 { position: "topleft", collapsed: false }).addTo(map);
+
+for (const [source, label, lat, lon, det, d] of DATA.nonfire) {
+  const [color, name] = NON_FIRE[source] ?? ["#adb5bd", source];
+  L.circleMarker([lat, lon], { radius: 5, color: "#fff", weight: 1, fillColor: color, fillOpacity: .9 })
+    .bindTooltip(`${name} · celda ${label}: ${fmt(det)} focos en ${d} días`).addTo(nonFireLayer);
+}
+
+function heatPoints(rows) {
+  return rows.map(([lat, lon, count]) => [lat, lon, intensity(count, heatScale)]);
+}
+
+// ---------- estado ----------
+let view = "directiva", month = periodMonths.includes("2026-09") ? "2026-09" : periodMonths[0];
+let day = 0, timer = null;
+const panel = document.getElementById("panel");
+const player = document.getElementById("player");
+const slider = document.getElementById("slider");
+slider.max = days.length - 1;
+
+// ---------- gráficos simples en SVG ----------
+function monthBars() {
+  // una barra por mes; los meses de años distintos se comparan en el mismo eje
+  const keys = Object.keys(monthly).sort();
+  const max = Math.max(...keys.map(k => monthly[k].all));
+  const w = 350, h = 150, bw = Math.min(34, (w - 20) / keys.length - 6);
+  const bars = keys.map((k, i) => {
+    const x = 10 + i * ((w - 20) / keys.length), bh = (monthly[k].all / max) * (h - 40);
+    const on = k === month;
+    return `<g style="cursor:pointer" onclick="setMonth('${k}')">
+      <rect x="${x}" y="${h - 22 - bh}" width="${bw}" height="${bh}" rx="3"
+            fill="${on ? "#ff922b" : k.startsWith("2025") ? "#495057" : "#a8572b"}"/>
+      <text x="${x + bw / 2}" y="${h - 8}" text-anchor="middle">${MONTHS[Number(k.slice(5)) - 1].slice(0, 3)} ${k.slice(2, 4)}</text>
+      <text x="${x + bw / 2}" y="${h - 26 - bh}" text-anchor="middle">${Math.round(monthly[k].all / 1000)}k</text>
+    </g>`;
+  }).join("");
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%">${bars}</svg>`;
+}
+
+function dayLine() {
+  // focos por día del período (naranja) y los mismos días del año anterior (gris), si están cargados
+  const w = 350, h = 110, vals = days.map(d => allPerDay[d] ?? 0);
+  const prev = days.map(d => allPerDay[lastYear(d)]);
+  const max = Math.max(1, ...vals, ...prev.filter(v => v !== undefined));
+  const x = i => 4 + i * (w - 8) / Math.max(1, days.length - 1), y = v => h - 18 - v / max * (h - 30);
+  const path = vals.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join("");
+  // la línea gris se corta donde no hay datos del año anterior
+  const prevPath = prev.map((v, i) => v === undefined ? "" :
+    `${i && prev[i - 1] !== undefined ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join("");
+  const ticks = days.map((d, i) => d.endsWith("-01") ?
+    `<text x="${x(i)}" y="${h - 4}">${MONTHS[Number(d.slice(5, 7)) - 1].slice(0, 3)}</text>` : "").join("");
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" style="cursor:pointer" onclick="pickDay(event, this)">
+    <path d="${prevPath}" fill="none" stroke="#868e96" stroke-width="1.2"/>
+    <path d="${path}" fill="none" stroke="#ff922b" stroke-width="1.6"/>
+    <line x1="${x(day)}" x2="${x(day)}" y1="6" y2="${h - 18}" stroke="#fff" stroke-dasharray="3 3"/>
+    ${ticks}</svg>`;
+}
+
+function pickDay(event, svg) {
+  const box = svg.getBoundingClientRect();
+  setDay(Math.round((event.clientX - box.left) / box.width * (days.length - 1)));
+}
+
+// ---------- vista directiva ----------
+function renderDirectiva() {
+  const m = monthly[month] ?? { fire: 0, all: 0, days: 0 };
+  const prevKey = `${Number(month.slice(0, 4)) - 1}${month.slice(4)}`;
+  const prev = monthly[prevKey];
+  const top = topByMonth[month] ?? [];
+  let change = "", story = "";
+  // la comparación usa todas las detecciones: el NRT no clasifica el tipo de fuente,
+  // así que contar solo incendios mezclaría criterios entre un año y otro
+  if (prev && prev.all > 0) {
+    const ratio = m.all / prev.all;
+    change = ratio >= 1
+      ? `<b class="up">×${times(ratio)}</b><small>vs ${monthName(prevKey)}</small>`
+      : `<b class="down">−${Math.round((1 - ratio) * 100)}%</b><small>vs ${monthName(prevKey)}</small>`;
+    story = `En ${monthName(month)} hubo ${fmt(m.all)} focos de calor, ` +
+            (ratio >= 1 ? `${times(ratio)} veces más` : `${Math.round((1 - ratio) * 100)}% menos`) +
+            ` que en ${monthName(prevKey)}.`;
+  } else {
+    change = `<b>—</b><small>sin mismo mes del año anterior</small>`;
+    story = `En ${monthName(month)} hubo ${fmt(m.all)} focos de calor.`;
+  }
+  if (top[0]) story += ` La zona más afectada fue la celda ${top[0].label}, con ${fmt(top[0].det)} focos.`;
+
+  panel.innerHTML = `
+    <h2>Resumen del mes</h2>
+    <p class="lead">Cuánto se quemó, contra el año anterior y dónde.</p>
+    <div class="chips">${Object.keys(monthly).sort().map(k =>
+      `<button class="${k === month ? "on" : ""}" onclick="setMonth('${k}')">${monthName(k)}</button>`).join("")}</div>
+    <h3>Indicadores</h3>
+    <div class="kpis">
+      <div class="kpi"><b>${fmt(m.all)}</b><small>focos de calor</small></div>
+      <div class="kpi">${change}</div>
+      <div class="kpi"><b>${top.length ? top[0].label : "—"}</b><small>celda con más focos</small></div>
+      <div class="kpi"><b>${m.days}</b><small>días con datos</small></div>
+    </div>
+    <div class="story">${story}</div>
+    <h3>Focos de calor por mes</h3>
+    ${monthBars()}
+    <h3>Las 5 zonas más afectadas</h3>
+    <table><tr><th>#</th><th>celda de 1°</th><th>focos</th><th>días</th></tr>
+      ${top.slice(0, 5).map(t => `<tr class="click" onclick="map.flyTo([${t.lat}, ${t.lon}], 7)">
+        <td>${t.rank}</td><td>${t.label}</td><td>${fmt(t.det)}</td><td>${t.days}</td></tr>`).join("")}
+    </table>
+    <p class="note">Cada celda es un cuadrado de 1° (unos 110 km de lado). El ranking excluye volcanes,
+      industria y detecciones sobre agua cuando el producto SP las clasifica; el NRT no trae ese dato.
+      Un mes en curso aparece incompleto.</p>`;
+
+  // en el mapa: el calor acumulado del mes (si está dentro del período) y el top 10 numerado
+  const rows = days.flatMap((d, i) => d.startsWith(month) ? heatByDay[i] : []);
+  const sum = {};
+  for (const [lat, lon, count] of rows) sum[`${lat},${lon}`] = (sum[`${lat},${lon}`] ?? 0) + count;
+  const peak = percentile(Object.values(sum), 0.98);
+  heat.setLatLngs(Object.entries(sum).map(([k, v]) => [...k.split(",").map(Number), intensity(v, peak)]));
+  overlay.clearLayers();
+  drawEvents(`${month}-01`, `${month}-31`);
+  for (const t of top.slice(0, 10)) {
+    L.rectangle([[t.lat - .5, t.lon - .5], [t.lat + .5, t.lon + .5]],
+                { color: "#fff", weight: 1.5, dashArray: "4 4", fill: false }).addTo(overlay);
+    L.marker([t.lat, t.lon], { icon: L.divIcon({ className: "num-marker", html: t.rank, iconSize: [24, 24] }) })
+      .bindTooltip(`#${t.rank} · celda ${t.label}: ${fmt(t.det)} focos en ${t.days} días`).addTo(overlay);
+  }
+}
+
+// ---------- vista analítica ----------
+function renderAnalitica() {
+  const d = days[day], rows = heatByDay[day];
+  const ym = d.slice(0, 7), top = topByMonth[ym] ?? [];
+  const today = allPerDay[d] ?? 0, before = allPerDay[lastYear(d)];
+  // acumulado de la temporada hasta el día elegido, contra el mismo tramo del año anterior
+  const upTo = days.slice(0, day + 1);
+  const season = upTo.reduce((acc, x) => acc + (allPerDay[x] ?? 0), 0);
+  const hasPrev = upTo.every(x => allPerDay[lastYear(x)] !== undefined);
+  const seasonPrev = hasPrev ? upTo.reduce((acc, x) => acc + allPerDay[lastYear(x)], 0) : 0;
+  const vs = (a, b) => !b ? "<small>sin dato del año anterior</small>" : a >= b
+    ? `<small class="up">×${times(a / b)} vs ${lastYear(d).slice(0, 4)}</small>`
+    : `<small class="down">−${Math.round((1 - a / b) * 100)}% vs ${lastYear(d).slice(0, 4)}</small>`;
+  const intensity = rows.length ? rows.reduce((acc, r) => acc + r[3], 0) / rows.length : 0;
+  panel.innerHTML = `
+    <h2>Evolución día por día</h2>
+    <p class="lead">Reproducí la temporada o hacé clic en el gráfico para ir a un día.</p>
+    <div class="kpis">
+      <div class="kpi"><b>${fmt(today)}</b><small>focos de calor el ${dayName(d)}</small><br>${vs(today, before)}</div>
+      <div class="kpi"><b>${fmt(season)}</b><small>acumulado desde el ${dayName(days[0])}</small><br>${vs(season, seasonPrev)}</div>
+      <div class="kpi"><b>${fmt(rows.length)}</b><small>zonas activas (celdas de 0,25°)</small></div>
+      <div class="kpi"><b>${fmt(intensity)}</b><small>focos promedio por zona activa</small></div>
+    </div>
+    <h3>Focos de calor por día</h3>
+    ${dayLine()}
+    <p class="note" style="margin-top:2px"><span style="color:#ff922b">━</span> ${d.slice(0, 4)}
+      &nbsp; <span style="color:#868e96">━</span> mismos días de ${lastYear(d).slice(0, 4)}, si están cargados</p>
+    <h3>Ranking de ${monthName(ym)}</h3>
+    <table><tr><th>#</th><th>celda</th><th>focos</th><th>MW</th></tr>
+      ${top.slice(0, 10).map(t => `<tr class="click" onclick="map.flyTo([${t.lat}, ${t.lon}], 7)">
+        <td>${t.rank}</td><td>${t.label}</td><td>${fmt(t.det)}</td><td>${fmt(t.frp)}</td></tr>`).join("")}
+    </table>
+    <p class="note">MW es la potencia radiativa del fuego (FRP) sumada: mide intensidad, no solo cantidad.</p>`;
+  heat.setLatLngs(heatPoints(rows));
+  overlay.clearLayers();
+  drawEvents(shift(d, -3), d);
+}
+
+function drawEvents(from, to) {
+  // eventos EONET cuya última posición cae entre las dos fechas (texto AAAA-MM-DD, se compara directo)
+  eventsLayer.clearLayers();
+  const active = DATA.events.filter(e => e[5] >= from && e[5] <= to);
+  for (const [, title, , lat, lon, last, area, det] of active) {
+    L.circleMarker([lat, lon], { radius: 8, color: "#fff", weight: 2, fillColor: "#e03131", fillOpacity: .5 })
+      .bindTooltip(`<b>${title}</b><br>última posición: ${last}` +
+                   (area ? `<br>${fmt(area)} ha` : "") + `<br>${fmt(det)} detecciones FIRMS en su celda`)
+      .addTo(eventsLayer);
+  }
+  return active;
+}
+
+// ---------- vista operativa ----------
+function zonesAround(i) {
+  // agrupa en celdas de 1° los focos de los últimos 3 días y los compara con los 3 anteriores
+  const zones = {};
+  const add = (j, key) => {
+    for (const [lat, lon, count, frp] of heatByDay[j] ?? []) {
+      const id = `${Math.floor(lat)},${Math.floor(lon)}`;
+      const z = zones[id] ??= { lat: Math.floor(lat) + .5, lon: Math.floor(lon) + .5, now: 0, before: 0,
+                                frp: 0, hot: null };
+      z[key] += count;
+      if (key === "now") {
+        z.frp += frp;
+        if (!z.hot || count > z.hot[2]) z.hot = [lat, lon, count];
+      }
+    }
+  };
+  for (let j = i; j > i - 3 && j >= 0; j--) add(j, "now");
+  for (let j = i - 3; j > i - 6 && j >= 0; j--) add(j, "before");
+  return Object.values(zones).filter(z => z.now > 0).map(z => {
+    const r = z.before ? z.now / z.before : Infinity;
+    z.trend = !z.before ? "nuevo" : r > 1.5 ? "crece" : r < 0.67 ? "baja" : "estable";
+    return z;
+  }).sort((a, b) => b.frp - a.frp);
+}
+
+function renderOperativa() {
+  const d = days[day], zones = zonesAround(day), list = zones.slice(0, 12);
+  const counts = Object.fromEntries(Object.keys(TREND).map(k => [k, zones.filter(z => z.trend === k).length]));
+  panel.innerHTML = `
+    <h2>Situación al ${dayName(d)}</h2>
+    <p class="lead">Zonas con fuego en las últimas 72 horas, ordenadas por intensidad y comparadas con las
+      72 horas anteriores.</p>
+    <div class="kpis">
+      <div class="kpi"><b class="up">${counts.nuevo}</b><small>zonas nuevas</small></div>
+      <div class="kpi"><b style="color:#ff922b">${counts.crece}</b><small>zonas que crecen</small></div>
+      <div class="kpi"><b>${counts.estable}</b><small>estables</small></div>
+      <div class="kpi"><b style="color:#868e96">${counts.baja}</b><small>en baja</small></div>
+    </div>
+    <h3>Prioridades</h3>
+    <table><tr><th>estado</th><th>punto más activo</th><th>focos 72 h</th><th>MW</th></tr>
+      ${list.map(z => `<tr class="click" onclick="map.flyTo([${z.hot[0]}, ${z.hot[1]}], 9)">
+        <td><span class="tag" style="background:${TREND[z.trend][0]}">${TREND[z.trend][1]}</span></td>
+        <td>${z.hot[0].toFixed(2)}, ${z.hot[1].toFixed(2)}</td><td>${fmt(z.now)}</td><td>${fmt(z.frp)}</td></tr>`).join("")}
+    </table>
+    <h3>Incendios con nombre (EONET, últimos 7 días)</h3>
+    <div id="eventList"></div>
+    <p class="note">Demostración sobre datos históricos. En operación se alimentaría con el producto NRT de
+      FIRMS, que se publica unas 3 horas después del paso del satélite.</p>`;
+
+  heat.setLatLngs(heatPoints(heatByDay.slice(Math.max(0, day - 2), day + 1).flat()));
+  overlay.clearLayers();
+  for (const z of list) {
+    L.circleMarker(z.hot, { radius: 7 + Math.sqrt(z.now) / 3, color: "#fff", weight: 1.5,
+                            fillColor: TREND[z.trend][0], fillOpacity: .85 })
+      .bindTooltip(`${TREND[z.trend][1]} · ${fmt(z.now)} focos en 72 h (antes ${fmt(z.before)})`)
+      .addTo(overlay);
+  }
+  const events = drawEvents(shift(d, -7), d);
+  document.getElementById("eventList").innerHTML = events.length
+    ? `<table>${events.slice(0, 8).map(e => `<tr class="click" onclick="map.flyTo([${e[3]}, ${e[4]}], 8)">
+        <td>${e[1]}</td><td>${e[5]}</td></tr>`).join("")}</table>`
+    : `<p class="note">No hay eventos EONET con posición en esos días.</p>`;
+}
+
+// ---------- navegación ----------
+function render() {
+  player.style.display = view === "directiva" ? "none" : "flex";
+  document.getElementById("dayLabel").textContent = dayName(days[day]);
+  slider.value = day;
+  if (view === "directiva") renderDirectiva();
+  if (view === "analitica") renderAnalitica();
+  if (view === "operativa") renderOperativa();
+}
+function setMonth(k) { month = k; render(); }
+function setDay(i) { day = Math.max(0, Math.min(days.length - 1, i)); render(); }
+function stop() { clearInterval(timer); timer = null; document.getElementById("play").textContent = "▶"; }
+
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  stop();
+  view = b.dataset.view;
+  render();
+});
+slider.oninput = () => { stop(); setDay(Number(slider.value)); };
+document.getElementById("play").onclick = () => {
+  if (timer) return stop();
+  document.getElementById("play").textContent = "⏸";
+  const step = () => day >= days.length - 1 ? stop() : setDay(day + 1);
+  timer = setInterval(step, Number(document.getElementById("speed").value));
+};
+document.getElementById("speed").onchange = () => { if (timer) { stop(); document.getElementById("play").click(); } };
+
+// arranca en el pico del mes elegido, así la vista analítica no abre en un día vacío
+day = days.indexOf(days.filter(d => d.startsWith(month))
+  .reduce((a, b) => (allPerDay[b] ?? 0) > (allPerDay[a] ?? 0) ? b : a, days[0]));
+render();
+</script>
+</body>
+</html>

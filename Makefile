@@ -60,3 +60,6 @@ map: ## abre el mapa de las zonas con más focos de un mes (MONTH=2025-09 por de
 
 timeline: ## animación día por día de los focos (FROM=2025-08-01 TO=2025-10-31 por defecto)
 	uv run --env-file .env scripts/map_timeline.py $(or $(FROM),2025-08-01) $(or $(TO),2025-10-31)
+
+app:
+	uv run --env-file .env scripts/build_app.py $(FROM) $(TO)
