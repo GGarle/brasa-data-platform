@@ -90,6 +90,12 @@ Las columnas de los modelos de la estrella y de los marts están documentadas en
 
 Requisitos: Docker, `make`, [uv](https://docs.astral.sh/uv/), una MAP_KEY de FIRMS y acceso a un cluster de Redshift.
 
+- La MAP_KEY se pide gratis con un mail en [firms.modaps.eosdis.nasa.gov/api/map_key](https://firms.modaps.eosdis.nasa.gov/api/map_key/).
+- La FERNET_KEY se genera con:
+  ```bash
+  python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
+  ```
+
 ```bash
 cp .env.example .env        # completar la MAP_KEY de FIRMS y las credenciales de Redshift
 make install                # entorno local para tests, mapas y la app
