@@ -113,6 +113,8 @@ El `.env` está en `.gitignore` y nunca se versiona. Los mensajes de error no in
 
 ## Mapas y app
 
+**Demo en línea:** [ggarle.github.io/brasa-data-platform/app.html](https://ggarle.github.io/brasa-data-platform/app.html) (agosto a noviembre de 2026, se abre sin instalar nada).
+
 `make map` genera un mapa de calor de los focos de incendio del mes. Las celdas con más detecciones aparecen numeradas y además se muestran en una tabla. `make timeline` anima el mismo dato día por día, con controles de reproducción. En los dos mapas hay una capa aparte para las fuentes que no son incendios (volcanes, fuentes fijas, detecciones sobre agua), así no se confunden con fuego.
 
 `make app` arma un solo HTML con los datos adentro, que se abre sin servidor y sin conexión a Redshift. Tiene tres vistas sobre el mismo mapa:
@@ -120,8 +122,10 @@ El `.env` está en `.gitignore` y nunca se versiona. Los mensajes de error no in
 | Vista | Para quién | Qué muestra |
 |---|---|---|
 | Directiva | Quien decide y necesita el resumen | Focos del mes, comparación con el mismo mes del año anterior, las 5 zonas más afectadas y una frase que lo resume |
-| Analítica | Quien estudia el fenómeno | La temporada día por día con reproducir y pausar, el ranking del mes y las capas de calor que no es incendio y de eventos EONET |
+| Analítica | Quien estudia el fenómeno | La temporada día por día con reproducir y pausar, la comparación con los mismos días del año anterior y el ranking del mes |
 | Operativa | Quien tiene que salir a combatir | Zonas con fuego en las últimas 72 horas, ordenadas por intensidad, marcadas como nuevas, en crecimiento, estables o en baja, con la coordenada del punto más activo |
+
+Las capas de calor que no es incendio y de eventos EONET se prenden desde el control del mapa, en cualquier vista. Las comparaciones entre años usan todas las detecciones, porque el producto NRT no clasifica el tipo de fuente.
 
 La vista operativa es una demostración sobre datos históricos. En operación se alimentaría con el producto NRT de FIRMS, que se publica unas 3 horas después del paso del satélite.
 
